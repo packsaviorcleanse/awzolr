@@ -1,0 +1,544 @@
+"""The publish gate must accept only complete, successful runs and stay in step with the workflows."""
+from datetime import datetime, timedelta, timezone
+import io
+import json
+from pathlib import Path
+import re
+import subprocess
+from urllib.error import HTTPError
+
+import pytest
+
+from tools import release
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def job(name, conclusion='success', status='completed', steps=()):
+    return {'name': name, 'conclusion': conclusion, 'status': status, 'runner_name': 'GitHub Actions 1',
+            'steps': [{'name': step, 'conclusion': 'success'} for step in steps]}
+
+
+def complete(workflow):
+    names = list(release.REQUIRED[workflow])
+    steps = list(release.REQUIRED_STEPS[workflow])
+    return [job(names[0], steps=steps)] + [job(name) for name in names[1:]]
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_complete_successful_run_passes(workflow):
+    assert release.judge(workflow, complete(workflow))[0] == 'ok'
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_failed_skipped_cancelled_or_missing_jobs_do_not_pass(workflow):
+    jobs = complete(workflow)
+    for conclusion in ('failure', 'skipped', 'cancelled'):
+        assert release.judge(workflow, [{**jobs[0], 'conclusion': conclusion}, *jobs[1:]])[0] == 'fail'
+    assert release.judge(workflow, jobs[:-1])[0] == 'fail'
+    assert release.judge(workflow, [{**jobs[0], 'steps': []}, *jobs[1:]])[0] == 'fail'
+
+
+def test_unfinished_runs_are_waited_for_not_passed():
+    jobs = complete('ci.yml')
+    assert release.judge('ci.yml', [{**jobs[0], 'status': 'in_progress', 'conclusion': None}, *jobs[1:]])[0] == 'wait'
+    assert release.judge('ci.yml', [])[0] == 'wait'
+
+
+# A matrix axis that is the full list on a push to main, the nightly run or a manual run, and a short
+# list otherwise. An axis may add a middle list for a pull request out of draft.
+SWITCH = re.compile(r"^\$\{\{ fromJSON\(\((?P<when>.+?)\) && '(?P<full>[^']+)'"
+                    r"(?: \|\| \((?P<ready_when>[^)]+)\) && '(?P<ready>[^']+)')? \|\| '(?P<fast>[^']+)'\) \}\}$")
+FULL_RUN = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'"
+READY_PR = "github.event_name == 'pull_request' && !github.event.pull_request.draft"
+CLAUSE = re.compile(r"^github\.(?P<key>\w+) == '(?P<value>[^']*)'$|^startsWith\(github\.ref, '(?P<prefix>[^']*)'\)$")
+
+
+def full_run(when, event_name, ref):
+    """Evaluate a full-run condition, a chain of || clauses, for one event and ref."""
+    context = {'event_name': event_name, 'ref': ref}
+    results = []
+    for clause in when.split(' || '):
+        match = CLAUSE.match(clause)
+        assert match, clause
+        results.append(ref.startswith(match['prefix']) if match['prefix'] is not None
+                       else context[match['key']] == match['value'])
+    return any(results)
+
+
+def load_workflow(workflow):
+    import yaml
+    return yaml.safe_load((ROOT / '.github/workflows' / workflow).read_text(encoding='utf-8'))
+
+
+def matrix_switches(workflow):
+    """Every fromJSON switch in a workflow's matrices, as regex matches."""
+    found = []
+    for job in load_workflow(workflow)['jobs'].values():
+        for value in ((job.get('strategy') or {}).get('matrix') or {}).values():
+            if isinstance(value, str):
+                match = SWITCH.match(value)
+                assert match, value
+                found.append(match)
+    return found
+
+
+def axis(value, run):
+    if not isinstance(value, str):
+        return value
+    match = SWITCH.match(value)
+    assert match, value
+    if run == 'ready' and match['ready'] is not None:
+        return json.loads(match['ready'])
+    return json.loads(match['full' if run == 'full' else 'fast'])
+
+
+def workflow_job_names(workflow, run='full'):
+    """The job names GitHub reports for a workflow file, with every matrix combination expanded.
+
+    run is 'full' for main, a tag, the nightly run and a manual run, 'ready' for a pull request out of draft,
+    and 'fast' for a draft pull request and a feature branch push.
+    """
+    import itertools
+    names = []
+    for key, job in load_workflow(workflow)['jobs'].items():
+        matrix = {name: axis(value, run) for name, value in ((job.get('strategy') or {}).get('matrix') or {}).items()}
+        axes = {name: values for name, values in matrix.items() if name not in ('include', 'exclude')}
+        combos = [dict(zip(axes, values)) for values in itertools.product(*axes.values())] if axes else []
+        combos = [combo for combo in combos if not any(all(combo.get(k) == v for k, v in out.items())
+                                                       for out in matrix.get('exclude', []))]
+        combos += [dict(item) for item in matrix.get('include', [])]
+        if not combos:
+            names.append(job.get('name', key))
+            continue
+        for combo in combos:
+            if 'name' in job:
+                names.append(re.sub(r'\$\{\{ matrix\.(\w+) \}\}', lambda m: str(combo[m.group(1)]), job['name']))
+            else:
+                names.append(f"{key} ({', '.join(str(value) for value in combo.values())})")
+    return names
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_required_jobs_are_exactly_the_jobs_of_the_workflow(workflow):
+    """Every job, every matrix shard (Windows included), is required, and nothing is required that does not exist."""
+    assert sorted(release.REQUIRED[workflow]) == sorted(workflow_job_names(workflow))
+
+
+FAST = {
+    'ci.yml': ['dependency-audit', 'lint', 'tests (3.12)', 'pokecore (3.12)', 'browser (1/4)', 'browser (2/4)', 'browser (3/4)',
+               'browser (4/4)', 'container (amd64)', 'ci gate'],
+    'python-install.yml': ['native tests (ubuntu-22.04, 1/1)', 'install (ubuntu-22.04)', 'acceleration', 'install gate'],
+}
+# Out of draft, a pull request also runs the native tests on Intel macOS, the runner that failed on every
+# macOS or Windows break main found in December 2026.
+READY = {**FAST, 'python-install.yml': FAST['python-install.yml'] + ['native tests (macos-15-intel, 1/1)']}
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_drafts_and_feature_pushes_run_one_platform_and_keep_the_required_gate(workflow):
+    """A draft pull request or a feature branch push runs Linux x86 and Python 3.12 only, and still reports the
+    gate the ruleset requires."""
+    fast = workflow_job_names(workflow, run='fast')
+    assert sorted(fast) == sorted(FAST[workflow])
+    assert set(fast) <= set(release.REQUIRED[workflow])
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_a_pull_request_out_of_draft_adds_only_the_intel_macos_native_tests(workflow):
+    ready = workflow_job_names(workflow, run='ready')
+    assert sorted(ready) == sorted(READY[workflow])
+    assert set(ready) <= set(release.REQUIRED[workflow])
+    assert {match['ready_when'] for match in matrix_switches(workflow) if match['ready']} <= {READY_PR}
+
+
+def test_a_draft_leaving_draft_starts_the_intel_macos_job():
+    """The default pull_request types skip ready_for_review, so without it a draft that leaves draft keeps its
+    Linux only run until the next push."""
+    on = load_workflow('python-install.yml').get('on', load_workflow('python-install.yml').get(True))
+    assert set(on['pull_request']['types']) == {'opened', 'synchronize', 'reopened', 'ready_for_review'}
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_the_full_matrix_runs_on_main_nightly_and_by_hand_and_never_on_a_tag(workflow):
+    """A tag names a main commit whose push run already passed the gate, so a tag run only repeated it, at
+    about 328 runner minutes a week."""
+    switches = matrix_switches(workflow)
+    assert switches
+    assert {match['when'] for match in switches} == {FULL_RUN}
+    on = load_workflow(workflow).get('on', load_workflow(workflow).get(True))
+    assert 'main' in on['push']['branches'] and 'tags' not in on['push']
+    assert on['schedule'] and 'workflow_dispatch' in on
+
+
+@pytest.mark.parametrize(('event_name', 'ref', 'full'), [
+    ('push', 'refs/heads/main', True),
+    ('schedule', 'refs/heads/main', True),
+    ('workflow_dispatch', 'refs/heads/test/some-branch', True),
+    ('pull_request', 'refs/pull/795/merge', False),
+    ('push', 'refs/heads/feature/multi-user', False),
+])
+def test_every_push_to_main_runs_the_full_matrix(event_name, ref, full):
+    """A platform failure shows on the main commit that caused it, not first on the release tag."""
+    assert full_run(FULL_RUN, event_name, ref) is full
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_only_a_pull_request_run_is_ever_cancelled(workflow):
+    """Push, tag and nightly runs are evidence for one exact commit, so each has its own group and finishes."""
+    concurrency = load_workflow(workflow)['concurrency']
+    assert concurrency['cancel-in-progress'] == "${{ github.event_name == 'pull_request' }}"
+    assert "github.event_name == 'pull_request' && github.ref || github.sha" in concurrency['group']
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_required_steps_exist_in_the_workflow_files(workflow):
+    text = (ROOT / '.github/workflows' / workflow).read_text(encoding='utf-8')
+    for step in release.REQUIRED_STEPS[workflow]:
+        assert f'name: {step}' in text, step
+
+
+def test_a_job_whose_name_only_shares_a_prefix_does_not_satisfy_the_gate():
+    jobs = complete('python-install.yml')
+    renamed = [job_ for job_ in jobs if job_['name'] != 'install (macos-15)']
+    assert release.judge('python-install.yml', renamed)[0] == 'fail'
+    ci = complete('ci.yml')
+    assert release.judge('ci.yml', [job_ for job_ in ci if job_['name'] != 'container (arm64)']
+                       + [job('container (arm64)-extra')])[0] == 'fail'
+
+
+def test_every_native_test_shard_is_required():
+    required = release.REQUIRED['python-install.yml']
+    for shard in range(1, 5):
+        assert f'native tests (windows-latest, {shard}/4)' in required
+    jobs = complete('python-install.yml')
+    for index, item in enumerate(jobs):
+        if item['name'].startswith('native tests'):
+            assert release.judge('python-install.yml', jobs[:index] + jobs[index + 1:])[0] == 'fail', item['name']
+
+
+def test_publish_job_is_the_only_writer_and_never_runs_in_a_dry_run():
+    text = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+    jobs = re.split(r'^  (?=[a-z-]+:\n)', text.split('\njobs:\n')[1], flags=re.M)
+    writers = [part.split(':')[0] for part in jobs if 'packages: write' in part or 'docker push' in part
+               or 'gh release' in part or 'docker login' in part]
+    assert writers == ['publish']
+    publish = next(part for part in jobs if part.startswith('publish:'))
+    assert 'if: ${{ inputs.dry_run != true && ' in publish
+    assert 'gate' in publish.split('needs:')[1].split('\n')[0]
+
+
+def test_a_publish_of_an_earlier_run_builds_nothing_and_rehearses_the_images_it_pushes():
+    jobs = load_workflow('release.yml')['jobs']
+    # The earlier run's images are the ones published, so this run's builds would go unused.
+    assert jobs['build']['if'] == '${{ !inputs.images_from_run }}'
+    for name in ('rehearse', 'publish'):
+        job = jobs[name]
+        # A skipped build must not skip the jobs after it, and any failure still stops them.
+        assert '!failure() && !cancelled()' in job['if'], name
+        download, = [step for step in job['steps'] if step.get('uses', '').startswith('actions/download-artifact@')]
+        assert download['with']['run-id'] == '${{ inputs.images_from_run || github.run_id }}', name
+        assert download['with']['github-token'] == '${{ secrets.GITHUB_TOKEN }}', name
+        assert job['permissions'] == {**job['permissions'], 'actions': 'read'}, name
+
+
+def test_publish_checks_come_from_the_dispatching_commit_and_guard_every_push():
+    text = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+    publish = text.split('\n  publish:')[1]
+    assert 'path: dispatch' in publish and 'run-id: ${{ inputs.images_from_run || github.run_id }}' in publish
+    assert ' tools/release.py check-image' not in publish
+    before_push = publish.split('docker push')[0]
+    assert '--unchanged' in before_push and '"$REVISION"' in before_push
+
+
+class Item:
+    def __init__(self, nodeid, markers=()):
+        self.nodeid = nodeid
+        self.markers = list(markers)
+
+    def get_closest_marker(self, name):
+        return next((marker for marker in self.markers if getattr(marker, 'name', marker) == name), None)
+
+    def add_marker(self, marker):
+        self.markers.append(marker)
+
+
+class Config:
+    class hook:
+        @staticmethod
+        def pytest_deselected(items):
+            pass
+
+
+def root_conftest():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('pokesim_root_conftest', ROOT / 'conftest.py')
+    conftest = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(conftest)
+    return conftest
+
+
+def shard(conftest, monkeypatch, spec, names):
+    monkeypatch.setenv('POKESIM_TEST_SHARD', spec)
+    items = [Item(name) for name in names]
+    conftest.pytest_collection_modifyitems(Config(), items)
+    return [item.nodeid for item in items]
+
+
+def test_shards_cover_the_suite_exactly_once(monkeypatch):
+    conftest = root_conftest()
+    names = [f'tests/test_{module}.py::t{i}' for module in 'abcdefg' for i in range((ord(module) % 5) + 1)]
+    chosen = []
+    for index in range(1, 4):
+        picked = shard(conftest, monkeypatch, f'{index}/3', names)
+        assert picked
+        chosen.extend(picked)
+    assert sorted(chosen) == sorted(names)
+
+
+def test_shards_balance_by_recorded_time_and_guess_new_modules(tmp_path, monkeypatch):
+    """One slow module gets a shard to itself, and a module with no record counts the median time per test."""
+    conftest = root_conftest()
+    durations = tmp_path / 'durations.json'
+    durations.write_text(json.dumps({'modules': {
+        'tests/test_a.py': {'seconds': 90, 'tests': 1}, 'tests/test_b.py': {'seconds': 30, 'tests': 1},
+        'tests/test_c.py': {'seconds': 30, 'tests': 1}, 'tests/test_d.py': {'seconds': 30, 'tests': 1}}}), encoding='utf-8')
+    monkeypatch.setattr(conftest, 'DURATIONS', durations)
+    assert conftest.recorded()[1] == 30
+    names = [f'tests/test_{module}.py::t' for module in 'abcde']
+    assert shard(conftest, monkeypatch, '1/2', names) == ['tests/test_a.py::t', 'tests/test_e.py::t']
+    assert shard(conftest, monkeypatch, '2/2', names) == ['tests/test_b.py::t', 'tests/test_c.py::t', 'tests/test_d.py::t']
+    monkeypatch.setattr(conftest, 'DURATIONS', tmp_path / 'missing.json')
+    assert conftest.recorded() == ({}, 1.0)
+
+
+def test_slow_tests_skip_unless_asked(monkeypatch):
+    conftest = root_conftest()
+    monkeypatch.delenv('POKESIM_TEST_SHARD', raising=False)
+    monkeypatch.delenv('POKESIM_SLOW_TESTS', raising=False)
+    slow, quick = Item('tests/test_a.py::slow', ['slow']), Item('tests/test_a.py::quick')
+    conftest.pytest_collection_modifyitems(Config(), [slow, quick])
+    assert 'POKESIM_SLOW_TESTS=1' in slow.get_closest_marker('skip').kwargs['reason']
+    assert quick.get_closest_marker('skip') is None
+    monkeypatch.setenv('POKESIM_SLOW_TESTS', '1')
+    asked = Item('tests/test_a.py::slow', ['slow'])
+    conftest.pytest_collection_modifyitems(Config(), [asked])
+    assert asked.get_closest_marker('skip') is None
+
+
+def test_linux_host_tool_tests_skip_off_linux_and_always_run_on_linux(monkeypatch):
+    conftest = root_conftest()
+    monkeypatch.delenv('POKESIM_TEST_SHARD', raising=False)
+    monkeypatch.setattr(conftest, 'LINUX', False)
+    host, other = Item('tests/test_a.py::host', ['linux_host']), Item('tests/test_a.py::other')
+    conftest.pytest_collection_modifyitems(Config(), [host, other])
+    assert 'only on Linux' in host.get_closest_marker('skip').kwargs['reason']
+    assert other.get_closest_marker('skip') is None
+    monkeypatch.setattr(conftest, 'LINUX', True)
+    ran = Item('tests/test_a.py::host', ['linux_host'])
+    conftest.pytest_collection_modifyitems(Config(), [ran])
+    assert ran.get_closest_marker('skip') is None
+    # A skip of its own, such as one for a missing flock, would hide the test on Linux too.
+    hidden = Item('tests/test_a.py::hidden', ['linux_host', 'skipif'])
+    with pytest.raises(pytest.UsageError, match='tests/test_a.py::hidden'):
+        conftest.pytest_collection_modifyitems(Config(), [hidden])
+
+
+def test_validate_and_gate_both_refuse_unfinished_pins():
+    text = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+    validate = text.split('\n  gate:')[0]
+    assert 'python tools/release.py check-pins --remote' in validate
+    gate = text.split('\n  gate:')[1].split('\n  build:')[0]
+    assert '--tree release-source' in gate
+    assert 'ref: ${{ needs.validate.outputs.revision }}' in gate
+
+
+def test_gate_main_stops_on_temporary_pins(tmp_path, monkeypatch, capsys):
+    (tmp_path / 'pyproject.toml').write_text('dependencies = ["x @ https://example.test/refs/heads/a/temp-wheels/x.whl"]\n',
+                                                  encoding='utf-8')
+    (tmp_path / 'uv.lock').write_text('', encoding='utf-8')
+    (tmp_path / 'Dockerfile').write_text('', encoding='utf-8')
+    monkeypatch.setenv('GH_TOKEN', 'unused')
+    with pytest.raises(SystemExit) as stopped:
+        release.main(['check-gates', '--repo', 'o/r', '--sha', 'abc', '--tree', str(tmp_path)])
+    assert 'Release pins are not final' in str(stopped.value)
+
+
+SHA = 'a' * 40
+NOW = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
+STAMP = '2026-12-18T11:50:00.1234567Z '
+
+
+def run_of(run_id, workflow='ci.yml', event='push', branch='main', status='completed', attempt=1, ended=600):
+    return {'id': run_id, 'head_sha': SHA, 'event': event, 'head_branch': branch, 'status': status,
+            'run_attempt': attempt, 'path': f'.github/workflows/{workflow}', 'head_repository': {'full_name': 'o/r'},
+            'html_url': f'https://example.test/runs/{run_id}',
+            'updated_at': (NOW - timedelta(seconds=ended)).isoformat().replace('+00:00', 'Z')}
+
+
+def no_runner(name):
+    """A job GitHub found no runner for: cancelled, with no runner name and no steps."""
+    return {**job(name, 'cancelled'), 'runner_name': ''}
+
+
+def ran_and_failed(name, job_id):
+    return {**job(name, 'failure'), 'id': job_id, 'html_url': f'https://example.test/jobs/{job_id}',
+            'steps': [{'name': 'Set up job', 'conclusion': 'success'}, {'name': 'Run tests', 'conclusion': 'failure'},
+                      {'name': 'Post', 'conclusion': 'skipped'}]}
+
+
+class GitHub:
+    """A fake GitHub: every workflow run of the commit whatever the query asks, their jobs, the compare status,
+    one release and job logs. It records the reruns asked for."""
+
+    def __init__(self, monkeypatch, runs, jobs, compare='identical', logs=None):
+        self.runs, self.jobs, self.compare, self.logs = runs, jobs, compare, logs or {}
+        self.published, self.reruns, self.paths = None, [], []
+        monkeypatch.setattr(release, 'request', self.request)
+        monkeypatch.setattr(release, 'utcnow', lambda: NOW)
+
+    def request(self, path, token, method='GET'):
+        self.paths.append(path)
+        if method == 'POST':
+            self.reruns.append(int(re.fullmatch(r'repos/o/r/actions/runs/(\d+)/rerun-failed-jobs', path)[1]))
+            return io.BytesIO(b'')
+        if found := re.fullmatch(r'repos/o/r/actions/jobs/(\d+)/logs', path):
+            return io.BytesIO(''.join(STAMP + line + '\n' for line in self.logs[int(found[1])]).encode())
+        if found := re.match(r'repos/o/r/actions/workflows/([\w.-]+)/runs\?', path):
+            body = {'workflow_runs': [run for run in self.runs if run['path'].endswith('/' + found[1])]}
+        elif found := re.match(r'repos/o/r/actions/runs/(\d+)/jobs\?', path):
+            body = {'jobs': self.jobs[int(found[1])]}
+        elif path.startswith('repos/o/r/compare/main...'):
+            body = {'status': self.compare}
+        elif path.startswith('repos/o/r/releases/tags/'):
+            if self.published is None:
+                raise HTTPError(path, 404, 'Not Found', {}, None)
+            body = self.published
+        else:
+            raise AssertionError(path)
+        return io.BytesIO(json.dumps(body).encode())
+
+
+def gate(pull_request=False, rerun=False):
+    return release.Gate('o/r', SHA, 'unused', pull_request=pull_request, rerun=rerun)
+
+
+def test_push_mode_counts_only_the_commits_push_runs_on_main(monkeypatch):
+    # A tag push, a manual run and a pull request run of the same commit are no evidence for main.
+    others = [run_of(1, branch='v0.7.14'), run_of(2, event='workflow_dispatch'), run_of(3, event='pull_request',
+                                                                                         branch='release/0.7.14')]
+    github = GitHub(monkeypatch, others, {run_id: complete('ci.yml') for run_id in (1, 2, 3, 4)})
+    assert gate().workflow('ci.yml')[0] == 'wait'
+    github.runs.append(run_of(4))
+    assert gate().workflow('ci.yml')[:2] == ('ok', f'run 4 attempt 1: {len(complete("ci.yml"))} jobs succeeded')
+
+
+def test_pull_request_mode_counts_its_own_runs_and_needs_only_the_gate_job(monkeypatch):
+    fast = [job(name) for name in FAST['ci.yml']] + [job('tests (3.14)', 'skipped')]
+    github = GitHub(monkeypatch, [run_of(5, event='pull_request', branch='batch-six/pipeline')], {5: fast, 6: fast[:-1]})
+    assert gate(pull_request=True).workflow('ci.yml')[0] == 'ok'
+    assert gate().workflow('ci.yml')[0] == 'wait'
+    # A main push run with only the short matrix lacks required jobs.
+    github.runs = [run_of(6)]
+    assert gate().workflow('ci.yml')[0] == 'stop'
+    assert gate(pull_request=True).workflow('ci.yml')[0] == 'wait'
+
+
+def test_a_runner_fault_is_rerun_once_and_stops_the_gate_if_it_stays(monkeypatch):
+    jobs = [job(name) for name in FAST['python-install.yml'][:-1]] + [
+        no_runner('native tests (macos-15-intel, 1/1)'), ran_and_failed('install gate', 9)]
+    github = GitHub(monkeypatch, [run_of(7, 'python-install.yml', 'pull_request', 'fix')], {7: jobs})
+    assert gate(pull_request=True).workflow('python-install.yml')[:2] == (
+        'stop', 'run 7 attempt 1: no runner for: native tests (macos-15-intel, 1/1)=cancelled; pass --rerun to rerun it once')
+    assert github.reruns == []
+    once = gate(pull_request=True, rerun=True)
+    assert once.workflow('python-install.yml')[0] == 'wait'
+    # Until the rerun shows as a new attempt, the gate waits and asks for nothing more.
+    assert once.workflow('python-install.yml')[0] == 'wait'
+    assert github.reruns == [7]
+    github.runs = [run_of(7, 'python-install.yml', 'pull_request', 'fix', attempt=2)]
+    state, reason, _ = once.workflow('python-install.yml')
+    assert (state, github.reruns) == ('stop', [7])
+    assert reason.endswith('still there after a rerun')
+
+
+def swap(workflow, replacement):
+    """A complete run of the workflow with one job replaced by another of the same name."""
+    return [replacement if item['name'] == replacement['name'] else item for item in complete(workflow)]
+
+
+def test_on_main_the_gate_leaves_rerun_failed_main_two_minutes_first(monkeypatch):
+    github = GitHub(monkeypatch, [run_of(8, ended=30)], {8: swap('ci.yml', no_runner('container (arm64)'))})
+    assert gate(rerun=True).workflow('ci.yml')[0] == 'wait'
+    assert github.reruns == []
+    github.runs = [run_of(8, ended=130)]
+    assert gate(rerun=True).workflow('ci.yml')[0] == 'wait'
+    assert github.reruns == [8]
+    # Rerun failed main reruns a job that ran and failed once, so the gate gives it the same time.
+    github.jobs[8] = swap('ci.yml', ran_and_failed('container (arm64)', 10))
+    github.logs[10] = ['FAILED nothing']
+    github.runs = [run_of(8, ended=30)]
+    assert gate().workflow('ci.yml')[0] == 'wait'
+    github.runs = [run_of(8, ended=130)]
+    assert gate().workflow('ci.yml')[0] == 'stop'
+
+
+def test_a_job_that_ran_and_failed_stops_the_gate_at_once_with_its_step_url_and_failed_line(monkeypatch, capsys):
+    jobs = [job(name) for name in FAST['ci.yml'][:-2]] + [ran_and_failed('container (amd64)', 11),
+                                                          ran_and_failed('ci gate', 12)]
+    GitHub(monkeypatch, [run_of(13, event='pull_request', branch='fix')], {13: jobs},
+           logs={11: ['collected 10 items', 'FAILED tests/test_x.py::test_y - AssertionError: no', 'FAILED later'],
+                 12: ['FAILED gate']})
+    monkeypatch.setattr(release.time, 'sleep', lambda seconds: pytest.fail('the gate waited on a failed job'))
+    monkeypatch.setenv('GH_TOKEN', 'unused')
+    with pytest.raises(SystemExit) as stopped:
+        release.main(['check-gates', '--repo', 'o/r', '--sha', SHA, '--event', 'pull_request', '--rerun'])
+    assert str(stopped.value) == f'Gate failed for ci.yml at {SHA}.'
+    out = capsys.readouterr().out
+    assert ("ci.yml: stop: run 13 attempt 1: not successful: container (amd64)=failure https://example.test/runs/13\n"
+            "  container (amd64): failure at step 'Run tests' https://example.test/jobs/11\n"
+            "    FAILED tests/test_x.py::test_y - AssertionError: no\n") in out
+    assert 'FAILED gate' not in out
+
+
+def test_a_commit_not_on_main_stops_the_push_gate_at_once(monkeypatch):
+    github = GitHub(monkeypatch, [], {}, compare='ahead')
+    monkeypatch.setenv('GH_TOKEN', 'unused')
+    with pytest.raises(SystemExit) as stopped:
+        release.main(['check-gates', '--repo', 'o/r', '--sha', SHA])
+    assert str(stopped.value) == f'Gate failed: {SHA} is not on main (ahead), so no main push run will come.'
+    assert not any('/runs' in path for path in github.paths)
+
+
+def test_with_a_release_the_gate_also_waits_until_it_is_published(monkeypatch, capsys):
+    github = GitHub(monkeypatch, [run_of(14), run_of(15, 'python-install.yml')],
+                    {14: complete('ci.yml'), 15: complete('python-install.yml')})
+    steps = iter([{'draft': True, 'html_url': 'https://example.test/release'},
+                  {'draft': False, 'html_url': 'https://example.test/release'}])
+    monkeypatch.setattr(release.time, 'sleep', lambda seconds: setattr(github, 'published', next(steps)))
+    monkeypatch.setenv('GH_TOKEN', 'unused')
+    release.main(['check-gates', '--repo', 'o/r', '--sha', SHA, '--release', 'v0.7.14'])
+    out = capsys.readouterr().out.splitlines()
+    assert [line for line in out if line.startswith('release v0.7.14')] == [
+        'release v0.7.14: wait: v0.7.14 is not published yet',
+        'release v0.7.14: wait: v0.7.14 is still a draft https://example.test/release',
+        'release v0.7.14: ok: v0.7.14 is published https://example.test/release']
+    assert out[-1] == f'All required checks passed for {SHA}'
+
+
+def test_without_gh_token_the_gate_uses_the_gh_login(monkeypatch):
+    # The merge and deploy tools call the gate from a shell that is logged in to gh but sets no GH_TOKEN.
+    asked = []
+    monkeypatch.delenv('GH_TOKEN', raising=False)
+    monkeypatch.setattr(release.subprocess, 'run', lambda command, **_: asked.append(command) or
+                        subprocess.CompletedProcess(command, 0, stdout='from-gh\n'))
+    assert release.github_token() == 'from-gh'
+    assert asked == [['gh', 'auth', 'token']]
+    monkeypatch.setenv('GH_TOKEN', 'from-env')
+    assert release.github_token() == 'from-env'
+
+
+def test_python_install_workflow_has_no_unused_reusable_entry():
+    """Nothing calls it as a reusable workflow, so it always checks out the ref that triggered it."""
+    text = (ROOT / '.github/workflows/python-install.yml').read_text(encoding='utf-8')
+    assert 'workflow_call' not in text and 'inputs.ref' not in text

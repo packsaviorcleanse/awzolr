@@ -1,0 +1,51 @@
+# 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+"""Checks every test runs under."""
+from copy import deepcopy
+
+import pytest
+
+from pokesim.app import watchdog
+from pokesim.gen2 import collection
+
+_SCALARS = (int, float, complex, str, bytes, bool, type(None))
+# What the watchdog reads as free on the data folder's disk in every test, well over its 10 GB alert.
+ROOMY_DISK_BYTES = 500e9
+
+
+@pytest.fixture(autouse=True)
+def roomy_disk(monkeypatch):
+    """No test reads this machine's disk. Its free space would otherwise decide whether the watchdog
+    raises a disk alert in every test that ticks it. The disk alert's own test sets its reading."""
+    monkeypatch.setattr(watchdog, 'free_bytes', lambda root: ROOMY_DISK_BYTES)
+
+
+def _held(policy):
+    """Each object the state holds before a build, beside a copy of it: the collection's values, the rows
+    of each monitor table and the milestones' values."""
+    held = [(('collection', key), value) for key, value in policy.collection.items()]
+    for name, table in getattr(policy, 'monitor_tables', {}).items():
+        if isinstance(table, dict):
+            held.extend((('monitor', name, key), value) for key, value in table.items())
+    completed = getattr(policy, 'completed', None)
+    if isinstance(completed, dict):
+        held.extend((('completed', key), value) for key, value in completed.items())
+    return [(where, value, deepcopy(value)) for where, value in held if not isinstance(value, _SCALARS)]
+
+
+@pytest.fixture(autouse=True)
+def builds_replace_what_they_change(monkeypatch):
+    """A Gen II rung's build replaces a value it changes and never edits one the state held before it.
+
+    The draft that takes a build's writes back then puts the old state back with a one-level copy.
+    """
+    drafted = collection.draft
+
+    def checked(policy, build, *args, **kwargs):
+        def run():
+            held = _held(policy)
+            result = build()
+            edited = [where for where, value, copy in held if value != copy]
+            assert not edited, f'a build edited {edited} in place, where it must replace the value'
+            return result
+        return drafted(policy, run, *args, **kwargs)
+    monkeypatch.setattr(collection, 'draft', checked)

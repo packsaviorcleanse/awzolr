@@ -1,0 +1,678 @@
+{
+ "commit": "abb18901",
+ "attempt": 1,
+ "taken": "2026-12-19",
+ "frames": 108000,
+ "seeds": [
+  7,
+  8,
+  9
+ ],
+ "rungs": {
+  "blue/new_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.84,
+   "restock": 3.66,
+   "milestones": 3.0,
+   "story": [
+    "starter",
+    "parcel",
+    "pokedex"
+   ]
+  },
+  "blue/badges_2": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 5.34,
+   "restock": 0.66,
+   "milestones": 0.0,
+   "story": []
+  },
+  "blue/badges_4": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 7.56,
+   "restock": 15.97,
+   "milestones": 0.0,
+   "story": []
+  },
+  "blue/badges_6": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 3.96,
+   "restock": 11.55,
+   "milestones": 0.0,
+   "story": []
+  },
+  "blue/badges_8": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.06,
+   "restock": 1.8,
+   "milestones": 0.0,
+   "story": []
+  },
+  "blue/league_first": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 0.0,
+   "milestones": 0.0,
+   "story": []
+  },
+  "blue/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 3.98,
+   "restock": 7.16,
+   "milestones": 0.0,
+   "story": []
+  },
+  "blue-deep/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.18,
+   "restock": 1.04,
+   "milestones": 0.0,
+   "story": []
+  },
+  "crystal/new_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 2.47,
+   "restock": 7.8,
+   "milestones": 3.0,
+   "story": [
+    "starter",
+    "mystery_egg",
+    "deliver_egg"
+   ]
+  },
+  "crystal/badges_2": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.61,
+   "restock": 17.17,
+   "milestones": 0.33,
+   "story": [
+    "cut"
+   ]
+  },
+  "crystal/badges_4": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 2.27,
+   "milestones": 0.0,
+   "story": []
+  },
+  "crystal/badges_6": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 4.63,
+   "milestones": 0.0,
+   "story": []
+  },
+  "crystal/badges_8": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 0.0,
+   "milestones": 0.0,
+   "story": []
+  },
+  "crystal/league_first": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 1.17,
+   "milestones": 0.0,
+   "story": []
+  },
+  "crystal/champion_first": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.05,
+   "restock": 0.0,
+   "milestones": 3.0,
+   "story": [
+    "kanto",
+    "surge",
+    "sabrina"
+   ]
+  },
+  "crystal/kanto_entry": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 0.0,
+   "milestones": 3.0,
+   "story": [
+    "surge",
+    "sabrina",
+    "erika"
+   ]
+  },
+  "crystal/red": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.06,
+   "restock": 11.72,
+   "milestones": 0.67,
+   "story": [
+    "red"
+   ]
+  },
+  "crystal/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.59,
+   "restock": 0.0,
+   "milestones": 1.0,
+   "story": [
+    "flash"
+   ]
+  },
+  "crystal-deep/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 4.67,
+   "restock": 0.0,
+   "milestones": 0.0,
+   "story": []
+  },
+  "gold/new_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.23,
+   "restock": 6.75,
+   "milestones": 3.0,
+   "story": [
+    "starter",
+    "mystery_egg",
+    "deliver_egg"
+   ]
+  },
+  "gold/badges_2": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.05,
+   "restock": 0.84,
+   "milestones": 0.67,
+   "story": [
+    "cut"
+   ]
+  },
+  "gold/badges_4": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 1.65,
+   "milestones": 0.0,
+   "story": []
+  },
+  "gold/badges_6": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 3.99,
+   "restock": 8.85,
+   "milestones": 0.0,
+   "story": []
+  },
+  "gold/badges_8": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 0.69,
+   "milestones": 0.0,
+   "story": []
+  },
+  "gold/league_first": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 0.0,
+   "milestones": 0.0,
+   "story": []
+  },
+  "gold/champion_first": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.01,
+   "restock": 0.0,
+   "milestones": 3.33,
+   "story": [
+    "kanto",
+    "surge",
+    "sabrina",
+    "erika"
+   ]
+  },
+  "gold/kanto_entry": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 0.0,
+   "milestones": 3.0,
+   "story": [
+    "surge",
+    "sabrina",
+    "erika"
+   ]
+  },
+  "gold/red": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 2.86,
+   "restock": 12.27,
+   "milestones": 1.0,
+   "story": [
+    "red"
+   ]
+  },
+  "gold/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.02,
+   "restock": 0.0,
+   "milestones": 1.0,
+   "story": [
+    "flash"
+   ]
+  },
+  "gold-deep/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 3.7,
+   "restock": 3.1,
+   "milestones": 0.0,
+   "story": []
+  },
+  "gold-randomized/new_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.24,
+   "restock": 5.48,
+   "milestones": 3.0,
+   "story": [
+    "starter",
+    "mystery_egg",
+    "deliver_egg"
+   ]
+  },
+  "gold-randomized/badges_4": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 4.52,
+   "restock": 0.72,
+   "milestones": 0.0,
+   "story": []
+  },
+  "gold-randomized/badges_8": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 0.0,
+   "milestones": 0.0,
+   "story": []
+  },
+  "gold-randomized/league_first": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 0.0,
+   "milestones": 0.0,
+   "story": []
+  },
+  "red/new_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.84,
+   "restock": 3.66,
+   "milestones": 3.0,
+   "story": [
+    "starter",
+    "parcel",
+    "pokedex"
+   ]
+  },
+  "red/badges_2": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 4.68,
+   "restock": 3.54,
+   "milestones": 0.0,
+   "story": []
+  },
+  "red/badges_4": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 7.31,
+   "restock": 9.66,
+   "milestones": 0.0,
+   "story": []
+  },
+  "red/badges_6": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 6.41,
+   "restock": 21.08,
+   "milestones": 0.0,
+   "story": []
+  },
+  "red/badges_8": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.06,
+   "restock": 7.67,
+   "milestones": 0.0,
+   "story": []
+  },
+  "red/league_first": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 0.0,
+   "milestones": 0.0,
+   "story": []
+  },
+  "red/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 6.25,
+   "restock": 3.61,
+   "milestones": 0.0,
+   "story": []
+  },
+  "red-deep/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 2.08,
+   "restock": 0.0,
+   "milestones": 0.0,
+   "story": []
+  },
+  "red-randomized/new_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.23,
+   "restock": 5.38,
+   "milestones": 3.0,
+   "story": [
+    "starter",
+    "parcel",
+    "pokedex"
+   ]
+  },
+  "red-randomized/badges_4": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 9.9,
+   "restock": 21.25,
+   "milestones": 0.0,
+   "story": []
+  },
+  "red-randomized/badges_8": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.07,
+   "restock": 16.99,
+   "milestones": 0.0,
+   "story": []
+  },
+  "red-randomized/league_first": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.52,
+   "restock": 0.0,
+   "milestones": 0.33,
+   "story": [
+    "champion"
+   ]
+  },
+  "silver/new_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 3.75,
+   "restock": 7.89,
+   "milestones": 3.0,
+   "story": [
+    "starter",
+    "mystery_egg",
+    "deliver_egg"
+   ]
+  },
+  "silver/badges_2": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 2.52,
+   "milestones": 0.67,
+   "story": [
+    "cut"
+   ]
+  },
+  "silver/badges_4": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 0.0,
+   "milestones": 0.0,
+   "story": []
+  },
+  "silver/badges_6": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 11.79,
+   "milestones": 0.0,
+   "story": []
+  },
+  "silver/badges_8": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 43.64,
+   "milestones": 0.0,
+   "story": []
+  },
+  "silver/league_first": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.57,
+   "restock": 0.0,
+   "milestones": 0.0,
+   "story": []
+  },
+  "silver/champion_first": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.01,
+   "restock": 0.0,
+   "milestones": 3.33,
+   "story": [
+    "kanto",
+    "surge",
+    "sabrina",
+    "erika"
+   ]
+  },
+  "silver/kanto_entry": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 0.0,
+   "milestones": 3.0,
+   "story": [
+    "surge",
+    "sabrina",
+    "erika"
+   ]
+  },
+  "silver/red": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.42,
+   "restock": 8.56,
+   "milestones": 0.67,
+   "story": [
+    "red"
+   ]
+  },
+  "silver/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.0,
+   "restock": 4.99,
+   "milestones": 0.0,
+   "story": []
+  },
+  "silver-deep/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.03,
+   "restock": 0.0,
+   "milestones": 1.0,
+   "story": [
+    "flash"
+   ]
+  },
+  "yellow/new_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.17,
+   "restock": 4.17,
+   "milestones": 3.0,
+   "story": [
+    "starter",
+    "parcel",
+    "pokedex"
+   ]
+  },
+  "yellow/badges_2": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 5.09,
+   "restock": 1.54,
+   "milestones": 0.0,
+   "story": []
+  },
+  "yellow/badges_4": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 7.86,
+   "restock": 22.97,
+   "milestones": 0.0,
+   "story": []
+  },
+  "yellow/badges_6": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 9.4,
+   "restock": 20.24,
+   "milestones": 0.0,
+   "story": []
+  },
+  "yellow/badges_8": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.06,
+   "restock": 6.86,
+   "milestones": 0.0,
+   "story": []
+  },
+  "yellow/league_first": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 1.05,
+   "restock": 0.0,
+   "milestones": 0.67,
+   "story": [
+    "champion"
+   ]
+  },
+  "yellow/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 0.17,
+   "restock": 2.6,
+   "milestones": 0.0,
+   "story": []
+  },
+  "yellow-deep/post_game": {
+   "stall": null,
+   "stalls": 0,
+   "errors": 0.0,
+   "waste": 2.53,
+   "restock": 0.0,
+   "milestones": 0.0,
+   "story": []
+  }
+ }
+}

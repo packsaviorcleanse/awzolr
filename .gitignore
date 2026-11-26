@@ -1,0 +1,39 @@
+roms/
+/data/
+.venv/
+__pycache__/
+*.pyc
+*.state
+.pytest_cache/
+.env
+.env.*
+!.env.example
+*.gb
+*.gbc
+*.sav
+*.ram
+*.sqlite*
+*.log
+*.egg-info/
+build/
+dist/
+pokesim-backup*
+restored/
+pokesim/data/*.json
+pokesim/web/static/sprites/
+.reference/
+.release-local/
+image-*.tar.gz
+SHA256SUMS
+release/
+manifest-output.txt
+manifest-error.txt
+
+# Separate emulator checkout, kept as a local convenience link.
+/pyboy-rs
+
+# Stylelint and other Node development tools, installed with npm ci.
+node_modules/
+
+# Layout audit reports and other local working files.
+/scratchpad/

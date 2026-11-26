@@ -1,0 +1,10 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+images:
+  image:
+    repository: ghcr.io/afk-sapien/pokesim
+    tag: 0.7.16
+
+consts:
+  pokesim_container_name: pokesim
+  perms_container_name: permissions
+  container_port: 8000
